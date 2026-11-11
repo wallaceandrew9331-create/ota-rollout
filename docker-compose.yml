@@ -1,0 +1,72 @@
+# Quick start: docker compose up --build   →   dashboard on http://localhost:8085
+#
+# Two controller replicas share Postgres; a session advisory lock elects which
+# one drives rollouts. Kill the leader (docker compose kill controller-1 ...)
+# and watch the other take over.
+name: ota-rollout
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ota
+      POSTGRES_PASSWORD: ota
+      POSTGRES_DB: ota
+    ports:
+      - "5436:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ota -d ota"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  controller:
+    build: ./controller
+    image: ota-rollout/controller:dev
+    deploy:
+      replicas: 2
+    environment:
+      DATABASE_URL: postgres://ota:ota@postgres:5432/ota
+      LEADER_ELECTION: pglock
+      DEFAULT_SOAK: ${SOAK:-45s}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/controller", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  fleet-sim:
+    build: ./fleet-sim
+    image: ota-rollout/fleet-sim:dev
+    environment:
+      CONTROLLER_URL: http://controller:8080
+      DEVICES: ${DEVICES:-3000}
+    depends_on:
+      - controller
+
+  dashboard:
+    build: ./dashboard
+    image: ota-rollout/dashboard:dev
+    environment:
+      API_UPSTREAM: controller:8080
+    ports:
+      - "8085:8080"
+    depends_on:
+      - controller
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["metrics"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9095:9090"
+
+volumes:
+  pgdata:

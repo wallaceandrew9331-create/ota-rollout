@@ -20,3 +20,4 @@ dashboard/coverage/
 Thumbs.db
 *.log
 .env
+*.tsbuildinfo

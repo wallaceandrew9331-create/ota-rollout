@@ -1,0 +1,22 @@
+# Go
+/controller/controller
+/fleet-sim/fleet-sim
+*.test
+*.out
+coverage.*
+
+# Node
+node_modules/
+dashboard/dist/
+dashboard/coverage/
+
+# Local tooling (kind/helm binaries downloaded by scripts)
+.tools/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+.env

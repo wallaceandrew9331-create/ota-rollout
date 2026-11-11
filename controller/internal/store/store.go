@@ -147,9 +147,10 @@ func (s *Store) Checkin(ctx context.Context, reports []DeviceReport) (map[string
 		    installed_at = CASE WHEN a.state = 'assigned' THEN now() ELSE a.installed_at END
 		FROM rollouts r, unnest($1::text[], $2::text[]) AS i(id, ver)
 		WHERE r.id = a.rollout_id
-		  AND r.state IN ('running', 'paused', 'rolling_back')
 		  AND a.device_id = i.id
-		  AND ((a.state = 'assigned' AND i.ver = r.target_version)
+		  AND ((a.state = 'assigned' AND i.ver = r.target_version AND r.state IN ('running', 'paused', 'rolling_back'))
+		    -- Devices that were unreachable when the rollback finished still
+		    -- carry the old desired version; record them when they recover.
 		    OR (a.state = 'rolling_back' AND i.ver = a.from_version))`,
 		ids, ver)
 	return desired, err
@@ -172,16 +173,17 @@ type timingJSON struct {
 	InstallTimeoutS  float64 `json:"install_timeout_s"`
 	LostAfterS       float64 `json:"lost_after_s"`
 	RollbackTimeoutS float64 `json:"rollback_timeout_s"`
+	DeployQuorum     float64 `json:"deploy_quorum"`
 }
 
 func encodeTiming(t rollout.Timing) timingJSON {
-	return timingJSON{t.Soak.Seconds(), t.InstallTimeout.Seconds(), t.LostAfter.Seconds(), t.RollbackTimeout.Seconds()}
+	return timingJSON{t.Soak.Seconds(), t.InstallTimeout.Seconds(), t.LostAfter.Seconds(), t.RollbackTimeout.Seconds(), t.DeployQuorum}
 }
 
 func decodeTiming(j timingJSON) rollout.Timing {
 	sec := func(f float64) time.Duration { return time.Duration(f * float64(time.Second)) }
 	return rollout.Timing{Soak: sec(j.SoakS), InstallTimeout: sec(j.InstallTimeoutS),
-		LostAfter: sec(j.LostAfterS), RollbackTimeout: sec(j.RollbackTimeoutS)}
+		LostAfter: sec(j.LostAfterS), RollbackTimeout: sec(j.RollbackTimeoutS), DeployQuorum: j.DeployQuorum}
 }
 
 // CreateRollout plans and persists a rollout. Eligible devices are those that

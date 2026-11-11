@@ -58,6 +58,11 @@ type Timing struct {
 	InstallTimeout  time.Duration // assigned device that hasn't installed by then counts as failed
 	LostAfter       time.Duration // no check-in for this long = lost contact
 	RollbackTimeout time.Duration // give up waiting for unreachable devices to roll back
+	// DeployQuorum is the installed share of reached devices at which soak
+	// starts without waiting for stragglers (devices that dropped off mid-
+	// download and came back). Stragglers keep installing during the soak and
+	// are part of the treatment cohort either way.
+	DeployQuorum float64
 }
 
 // DefaultTiming suits the simulated fleet (2 s check-ins).
@@ -67,6 +72,7 @@ func DefaultTiming() Timing {
 		InstallTimeout:  45 * time.Second,
 		LostAfter:       15 * time.Second,
 		RollbackTimeout: 2 * time.Minute,
+		DeployQuorum:    0.97,
 	}
 }
 

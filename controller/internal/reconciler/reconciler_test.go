@@ -159,6 +159,20 @@ func TestBrickingFirmwareHaltsOnInstallFailures(t *testing.T) {
 	if snap.Rollback.Unreachable != 2 {
 		t.Fatalf("rollback %+v, want 2 unreachable", snap.Rollback)
 	}
+
+	// The rollback finished without them, but if they come back (say, the
+	// bootloader fell back to the old slot) the recovery is still recorded.
+	for _, d := range e.fleet.Devices {
+		d.Dead = false
+	}
+	e.fleet.Checkin(t)
+	snap, err := e.st.Snapshot(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Rollout.State != rollout.StateRolledBack || snap.Rollback.Recovered != 2 {
+		t.Fatalf("late recovery not recorded: %s %+v", snap.Rollout.State, snap.Rollback)
+	}
 }
 
 // Kill the controller mid-rollout (drop its reconciler and connection pool)

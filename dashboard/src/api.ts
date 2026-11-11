@@ -78,7 +78,7 @@ export interface RolloutDetail extends RolloutSummary {
   rev: number;
   halted_at?: string;
   gate: GateConfig;
-  timing: { soak_s: number; install_timeout_s: number; lost_after_s: number; rollback_timeout_s: number };
+  timing: { soak_s: number; install_timeout_s: number; lost_after_s: number; rollback_timeout_s: number; deploy_quorum: number };
   now: string;
   waves: Wave[];
   current_wave?: number;

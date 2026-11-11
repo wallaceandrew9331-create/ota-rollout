@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { countGrid, gridColors, gridLegend } from "../format";
 
-const CELL = 7;
+const CELL = 5;
 const GAP = 1;
 
 /** One cell per device in rollout rank order: the canary is top-left, the

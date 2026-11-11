@@ -47,11 +47,17 @@ func Decide(s Snapshot) Action {
 
 	case WaveDeploying:
 		d := s.Deploy
-		if d.Pending > 0 {
+		reached := d.Assigned - d.Unreached
+		quorum := r.Timing.DeployQuorum
+		if quorum <= 0 || quorum > 1 {
+			quorum = 1
+		}
+		if d.Pending > 0 && float64(d.Installed) < quorum*float64(reached) {
 			return Action{Kind: ActNone}
 		}
-		// Everyone has either installed, run out of time or dropped off.
-		if reached := d.Assigned - d.Unreached; w.Gated() && reached > 0 {
+		// Enough have installed; the rest failed, were never reached, or are
+		// stragglers still installing.
+		if w.Gated() && reached > 0 {
 			failed := float64(d.Failed) / float64(reached)
 			if failed > r.Gate.WithDefaults().InstallFailMax {
 				return Action{Kind: ActHalt, Wave: w.Idx, Reason: fmt.Sprintf(

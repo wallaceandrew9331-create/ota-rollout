@@ -29,7 +29,7 @@ export function HealthTable({ title, verdict, gate, cohorts }: Props) {
             <th>Holdout</th>
             <th>Δ</th>
             <th title="one-sided; Fisher exact for small counts">p</th>
-            <th title="halts when Δ ≥ min effect and p ≤ α, or wave ≥ ceiling">Gate</th>
+            <th title="halts when Δ ≥ min effect and p ≤ α, or the wave reaches the ceiling">Halts at</th>
             <th />
           </tr>
         </thead>
@@ -44,8 +44,8 @@ export function HealthTable({ title, verdict, gate, cohorts }: Props) {
                 <td>{pct(m.control)}</td>
                 <td>{(m.delta >= 0 ? "+" : "") + pct(m.delta)}</td>
                 <td>{fmtP(m.p)}</td>
-                <td className="muted">
-                  Δ≥{pct(cfg.min_delta, 0)} &amp; p≤{fmtP(upperTail(gate.z_crit))} · ceil {pct(cfg.ceiling, 0)}
+                <td className="muted rule" title={`ceiling ${pct(cfg.ceiling, 0)}`}>
+                  Δ≥{pct(cfg.min_delta, 0)}, p≤{fmtP(upperTail(gate.z_crit))}
                 </td>
                 <td>
                   <span className={`pill pill-${status}`}>

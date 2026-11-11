@@ -90,6 +90,7 @@ type CreateRequest struct {
 	InstallTimeoutSeconds  float64             `json:"install_timeout_seconds,omitempty"`
 	LostAfterSeconds       float64             `json:"lost_after_seconds,omitempty"`
 	RollbackTimeoutSeconds float64             `json:"rollback_timeout_seconds,omitempty"`
+	DeployQuorum           float64             `json:"deploy_quorum,omitempty"`
 	Gate                   *rollout.GateConfig `json:"gate,omitempty"`
 }
 
@@ -113,6 +114,9 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 	p.Timing.InstallTimeout = sec(req.InstallTimeoutSeconds, p.Timing.InstallTimeout)
 	p.Timing.LostAfter = sec(req.LostAfterSeconds, p.Timing.LostAfter)
 	p.Timing.RollbackTimeout = sec(req.RollbackTimeoutSeconds, p.Timing.RollbackTimeout)
+	if req.DeployQuorum > 0 && req.DeployQuorum <= 1 {
+		p.Timing.DeployQuorum = req.DeployQuorum
+	}
 	if req.Gate != nil {
 		p.Gate = *req.Gate
 	}

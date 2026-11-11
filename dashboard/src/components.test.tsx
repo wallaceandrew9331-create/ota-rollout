@@ -26,7 +26,7 @@ function rollout(waves: Wave[], current?: number): RolloutDetail {
   return {
     id: 7, target_version: "2.0.0", state: "running", created_at: "2026-11-11T12:00:00Z",
     now: "2026-11-11T12:01:00Z", devices: 3000, rev: 3, gate,
-    timing: { soak_s: 45, install_timeout_s: 45, lost_after_s: 15, rollback_timeout_s: 120 },
+    timing: { soak_s: 45, install_timeout_s: 45, lost_after_s: 15, rollback_timeout_s: 120, deploy_quorum: 0.97 },
     waves, current_wave: current, next_action: "none", grid: "",
   };
 }
@@ -78,6 +78,7 @@ describe("HealthTable", () => {
     expect(within(crash).getByText("31.0%")).toBeTruthy();
     expect(within(crash).getByText("<1e-6")).toBeTruthy();
     expect(within(crash).getByText(/p≤1\.3e-3/)).toBeTruthy();
+    expect(within(crash).getByTitle("ceiling 25%")).toBeTruthy();
     // 2.2pp worse than control is more than half the 3pp minimum effect.
     expect(screen.getByTestId("metric-lost_contact").className).toContain("status-watch");
     expect(screen.getByTestId("metric-error_rate").className).toContain("status-ok");

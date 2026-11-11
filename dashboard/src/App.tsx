@@ -123,7 +123,8 @@ export default function App() {
                     {" "}
                     — rollback {detail.rollback.recovered}/{detail.rollback.total} recovered
                     {detail.rollback.unreachable > 0 && `, ${detail.rollback.unreachable} unreachable`}
-                    {detail.rollback.reachable > 0 && `, ${detail.rollback.reachable} pending`}
+                    {detail.rollback.reachable > 0 &&
+                      `, ${detail.rollback.reachable} ${detail.state === "rolling_back" ? "pending" : "still rolling back"}`}
                   </span>
                 )}
               </div>

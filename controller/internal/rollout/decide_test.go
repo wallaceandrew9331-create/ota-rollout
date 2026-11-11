@@ -75,6 +75,18 @@ func TestDecide(t *testing.T) {
 			want: Action{Kind: ActNone},
 		},
 		{
+			name: "quorum installed starts soak without waiting for stragglers",
+			snap: Snapshot{Now: t0, Rollout: baseRollout(StateRunning), Waves: withWave(fourWaves(1), 1, deploying),
+				Deploy: DeployStats{Assigned: 256, Installed: 249, Pending: 6, Unreached: 1}},
+			want: Action{Kind: ActBeginSoak, Wave: 1},
+		},
+		{
+			name: "below quorum keeps waiting",
+			snap: Snapshot{Now: t0, Rollout: baseRollout(StateRunning), Waves: withWave(fourWaves(1), 1, deploying),
+				Deploy: DeployStats{Assigned: 256, Installed: 240, Pending: 15, Unreached: 1}},
+			want: Action{Kind: ActNone},
+		},
+		{
 			name: "deploy done starts soak",
 			snap: Snapshot{Now: t0, Rollout: baseRollout(StateRunning), Waves: withWave(fourWaves(0), 0, deploying),
 				Deploy: DeployStats{Assigned: 29, Installed: 28, Failed: 1}},

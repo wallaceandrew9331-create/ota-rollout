@@ -21,6 +21,15 @@ import (
 )
 
 func main() {
+	// The runtime image is distroless (no curl), so the binary doubles as its
+	// own Docker healthcheck probe.
+	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+		resp, err := http.Get("http://localhost" + env("HTTP_ADDR", ":8080") + "/readyz")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("controller exiting", "err", err)

@@ -193,6 +193,10 @@ func (s *Store) CreateRollout(ctx context.Context, p CreateParams) (int64, error
 	if err := rollout.ValidateWaves(p.Waves); err != nil {
 		return 0, err
 	}
+	if p.Timing.Soak < p.Timing.LostAfter {
+		// A shorter soak could pass a wave before a bricked device is late enough to count as lost.
+		return 0, fmt.Errorf("soak (%s) must be at least the lost-contact window (%s)", p.Timing.Soak, p.Timing.LostAfter)
+	}
 	p.Gate = p.Gate.WithDefaults()
 	var id int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -376,11 +380,21 @@ func deployStats(ctx context.Context, tx pgx.Tx, r rollout.Rollout, wave int) (r
 	var d rollout.DeployStats
 	err := tx.QueryRow(ctx, `
 		SELECT count(*),
-		       count(*) FILTER (WHERE state = 'installed'),
-		       count(*) FILTER (WHERE state = 'assigned' AND assigned_at >  clock_timestamp() - make_interval(secs => $3)),
-		       count(*) FILTER (WHERE state = 'assigned' AND assigned_at <= clock_timestamp() - make_interval(secs => $3))
-		FROM assignments WHERE rollout_id = $1 AND wave_idx = $2`,
-		r.ID, wave, r.Timing.InstallTimeout.Seconds()).Scan(&d.Assigned, &d.Installed, &d.Pending, &d.TimedOut)
+		       count(*) FILTER (WHERE a.state = 'installed'),
+		       count(*) FILTER (WHERE a.state = 'assigned' AND NOT stalled),
+		       count(*) FILTER (WHERE a.state = 'assigned' AND reached AND stalled),
+		       count(*) FILTER (WHERE a.state = 'assigned' AND NOT reached AND stalled)
+		FROM assignments a JOIN devices d ON d.id = a.device_id,
+		     -- reached: checked in at least once since being assigned, so it
+		     -- received the instruction. stalled: no point waiting any longer
+		     -- (past the install timeout, or silent for a lost-contact window;
+		     -- a device not yet reached gets one window to check in).
+		     LATERAL (SELECT d.last_seen >= a.assigned_at AS reached,
+		                     a.assigned_at <= clock_timestamp() - make_interval(secs => $3)
+		                  OR greatest(d.last_seen, a.assigned_at) < clock_timestamp() - make_interval(secs => $4) AS stalled) s
+		WHERE a.rollout_id = $1 AND a.wave_idx = $2`,
+		r.ID, wave, r.Timing.InstallTimeout.Seconds(), r.Timing.LostAfter.Seconds()).
+		Scan(&d.Assigned, &d.Installed, &d.Pending, &d.Failed, &d.Unreached)
 	return d, err
 }
 
@@ -542,8 +556,8 @@ func beginSoak(ctx context.Context, tx pgx.Tx, r rollout.Rollout, snap rollout.S
 	}
 	d := snap.Deploy
 	return event(ctx, tx, r.ID, &wave, "soak_started", actor,
-		fmt.Sprintf("wave %d: %d/%d installed, %d timed out; soaking %s",
-			wave, d.Installed, d.Assigned, d.TimedOut, r.Timing.Soak), d)
+		fmt.Sprintf("wave %d: %d/%d installed, %d failed, %d never reached; soaking %s",
+			wave, d.Installed, d.Assigned, d.Failed, d.Unreached, r.Timing.Soak), d)
 }
 
 func passWave(ctx context.Context, tx pgx.Tx, r rollout.Rollout, wave int, v *rollout.Verdict, actor string) error {

@@ -45,7 +45,7 @@ func (l *Lease) Run(ctx context.Context, lead func(context.Context)) {
 			Name:            l.Name,
 			Callbacks: leaderelection.LeaderCallbacks{
 				OnStartedLeading: lead,
-				OnStoppedLeading: func() { l.Log.Info("leader: lease lost or released", "identity", l.Identity) },
+				OnStoppedLeading: func() { l.Log.Info("leader: lease lost or released") },
 				OnNewLeader: func(id string) {
 					if id != l.Identity {
 						l.Log.Info("leader: following", "leader", id)

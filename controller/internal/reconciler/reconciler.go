@@ -36,14 +36,14 @@ func (r *Reconciler) Run(ctx context.Context) {
 	metrics.IsLeader.Set(1)
 	metrics.LeaderTransitions.Inc()
 	defer metrics.IsLeader.Set(0)
-	r.Log.Info("reconciler: leading", "identity", r.Identity)
+	r.Log.Info("reconciler: leading")
 	t := time.NewTicker(r.Tick)
 	defer t.Stop()
 	for {
 		r.Once(ctx)
 		select {
 		case <-ctx.Done():
-			r.Log.Info("reconciler: stopped", "identity", r.Identity)
+			r.Log.Info("reconciler: stopped")
 			return
 		case <-t.C:
 		}

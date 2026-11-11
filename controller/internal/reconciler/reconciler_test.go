@@ -24,7 +24,7 @@ var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func fastTiming() rollout.Timing {
 	return rollout.Timing{
-		Soak:            400 * time.Millisecond,
+		Soak:            1200 * time.Millisecond,
 		InstallTimeout:  1500 * time.Millisecond,
 		LostAfter:       time.Second,
 		RollbackTimeout: 10 * time.Second,
@@ -269,6 +269,17 @@ func TestOnlyOneActiveRollout(t *testing.T) {
 		TargetVersion: "1.2.0", Waves: rollout.DefaultWaves, Timing: fastTiming()})
 	if err != store.ErrActiveRollout {
 		t.Fatalf("err = %v, want ErrActiveRollout", err)
+	}
+}
+
+func TestSoakShorterThanLostWindowRejected(t *testing.T) {
+	e := setup(t)
+	tm := fastTiming()
+	tm.Soak = tm.LostAfter / 2
+	_, err := e.st.CreateRollout(context.Background(), store.CreateParams{
+		TargetVersion: "1.1.0", Waves: rollout.DefaultWaves, Timing: tm})
+	if err == nil {
+		t.Fatal("want error for soak shorter than lost-contact window")
 	}
 }
 

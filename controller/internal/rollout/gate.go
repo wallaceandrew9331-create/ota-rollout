@@ -37,7 +37,9 @@ type MetricConfig struct {
 
 // GateConfig configures the health gate. Zero values are filled from DefaultGate.
 type GateConfig struct {
-	ZCrit            float64      `json:"z_crit"`             // one-sided z threshold
+	// ZCrit is the significance threshold, expressed as a one-sided z score
+	// (3.0 ≈ p 0.00135). Small samples are tested exactly; see PValue.
+	ZCrit            float64      `json:"z_crit"`
 	MinDevices       int          `json:"min_devices"`        // below this, only ceilings apply
 	CrashLoopReboots int          `json:"crash_loop_reboots"` // reboots in window that count as a loop
 	InstallFailMax   float64      `json:"install_fail_max"`   // max fraction of a wave that may fail to install
@@ -96,6 +98,7 @@ type MetricResult struct {
 	Control   float64 `json:"control"`
 	Delta     float64 `json:"delta"`
 	Z         float64 `json:"z"`
+	P         float64 `json:"p"` // one-sided p-value that treatment is worse
 	Breached  bool    `json:"breached"`
 	Rule      string  `json:"rule,omitempty"` // "ceiling" or "regression" when breached
 }
@@ -110,7 +113,7 @@ type Verdict struct {
 // Evaluate applies the gate to a health sample. A metric breaches when the
 // treatment rate reaches its absolute ceiling, or when it is worse than
 // control by at least MinDelta AND the two-proportion z-test says the
-// difference is unlikely to be noise (z >= ZCrit).
+// difference is unlikely to be noise (p at most the normal tail beyond ZCrit).
 func Evaluate(h HealthSample, g GateConfig) Verdict {
 	g = g.WithDefaults()
 	t, c := h.Treatment, h.Control
@@ -147,10 +150,11 @@ func assess(name string, x1, n1, x2, n2 int64, m MetricConfig, g GateConfig) Met
 	}
 	r.Delta = r.Treatment - r.Control
 	r.Z = TwoProportionZ(x1, n1, x2, n2)
+	r.P = PValue(x1, n1, x2, n2)
 	switch {
 	case r.Treatment >= m.Ceiling:
 		r.Breached, r.Rule = true, "ceiling"
-	case n2 > 0 && n1 >= int64(g.MinDevices) && r.Delta >= m.MinDelta && r.Z >= g.ZCrit:
+	case n2 > 0 && n1 >= int64(g.MinDevices) && r.Delta >= m.MinDelta && r.P <= UpperTail(g.ZCrit):
 		r.Breached, r.Rule = true, "regression"
 	}
 	return r
@@ -160,7 +164,52 @@ func describe(r MetricResult) string {
 	if r.Rule == "ceiling" {
 		return fmt.Sprintf("%s %.1f%% reached ceiling", r.Name, 100*r.Treatment)
 	}
-	return fmt.Sprintf("%s %.1f%% vs control %.1f%% (z=%.1f)", r.Name, 100*r.Treatment, 100*r.Control, r.Z)
+	return fmt.Sprintf("%s %.1f%% vs control %.1f%% (p=%.2g)", r.Name, 100*r.Treatment, 100*r.Control, r.P)
+}
+
+// UpperTail is P(Z >= z) for a standard normal.
+func UpperTail(z float64) float64 { return 0.5 * math.Erfc(z/math.Sqrt2) }
+
+// PValue is the one-sided p-value for "proportion 1 is larger than
+// proportion 2". When every expected cell count is at least 5 it uses the
+// normal approximation; otherwise Fisher's exact test. A 29-device canary
+// against a quiet control is exactly where the approximation breaks: 2/29 vs
+// 0/149 gives z = 3.2 (p ≈ 0.0006) but an exact p of 0.026.
+func PValue(x1, n1, x2, n2 int64) float64 {
+	if n1 <= 0 || n2 <= 0 {
+		return 1
+	}
+	n, k := n1+n2, x1+x2
+	minExpected := math.Min(
+		math.Min(float64(k)*float64(n1), float64(k)*float64(n2)),
+		math.Min(float64(n-k)*float64(n1), float64(n-k)*float64(n2)),
+	) / float64(n)
+	if minExpected >= 5 {
+		return UpperTail(TwoProportionZ(x1, n1, x2, n2))
+	}
+	return FisherUpper(x1, n1, x2, n2)
+}
+
+// FisherUpper is the one-sided Fisher exact p-value P(X >= x1), where X is
+// hypergeometric: n1 draws from n1+n2 items of which x1+x2 are "successes".
+func FisherUpper(x1, n1, x2, n2 int64) float64 {
+	n, k := n1+n2, x1+x2
+	logDenom := logChoose(n, n1)
+	p := 0.0
+	for i := x1; i <= min(k, n1); i++ {
+		p += math.Exp(logChoose(k, i) + logChoose(n-k, n1-i) - logDenom)
+	}
+	return math.Min(1, p)
+}
+
+func logChoose(n, k int64) float64 {
+	if k < 0 || k > n {
+		return math.Inf(-1)
+	}
+	a, _ := math.Lgamma(float64(n + 1))
+	b, _ := math.Lgamma(float64(k + 1))
+	c, _ := math.Lgamma(float64(n - k + 1))
+	return a - b - c
 }
 
 // TwoProportionZ returns the pooled two-proportion z statistic for

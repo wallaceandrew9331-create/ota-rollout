@@ -89,18 +89,25 @@ func (w Wave) Gated() bool { return !w.Holdout }
 
 // DeployStats summarises install progress of the current wave.
 type DeployStats struct {
-	Assigned  int // devices in the wave
-	Installed int // reported the target version
-	Pending   int // not installed, still within the install timeout
-	TimedOut  int // not installed, past the install timeout
+	Assigned  int `json:"assigned"`  // devices in the wave
+	Installed int `json:"installed"` // reported the target version
+	Pending   int `json:"pending"`   // not installed, still in contact and within the install timeout
+	// Failed: not installed and either past the install timeout or out of
+	// contact. Offline devices must not stall a wave for the full timeout,
+	// and a device that rebooted into the new build and never came back is
+	// exactly what this should count.
+	Failed int `json:"failed"`
+	// Unreached: never checked in after being assigned, so never received
+	// the instruction. Neither a failure of the build nor worth waiting for.
+	Unreached int `json:"unreached"`
 }
 
 // RollbackStats summarises rollback progress.
 type RollbackStats struct {
-	Total       int // devices that were told to roll back
-	Recovered   int // reported their previous version again
-	Reachable   int // still pending but checking in, so worth waiting for
-	Unreachable int // pending and not checking in
+	Total       int `json:"total"`       // devices that were told to roll back
+	Recovered   int `json:"recovered"`   // reported their previous version again
+	Reachable   int `json:"reachable"`   // still pending but checking in, so worth waiting for
+	Unreachable int `json:"unreachable"` // pending and not checking in
 }
 
 // Snapshot is everything Decide needs.

@@ -68,7 +68,7 @@ func (p *PGLock) tryOnce(ctx context.Context, lead func(context.Context)) bool {
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, p.Key).Scan(&got); err != nil || !got {
 		return false
 	}
-	p.Log.Info("leader: acquired advisory lock", "identity", p.Identity)
+	p.Log.Info("leader: acquired advisory lock")
 	leadCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); lead(leadCtx) }()

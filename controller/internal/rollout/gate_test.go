@@ -62,7 +62,7 @@ func TestEvaluate(t *testing.T) {
 		},
 		{
 			name:       "bricked devices go silent",
-			treatment:  CohortStats{Devices: 29, CrashLooping: 0, Lost: 4, Errors: 50, Ops: 3800},
+			treatment:  CohortStats{Devices: 29, CrashLooping: 0, Lost: 5, Errors: 50, Ops: 3800},
 			control:    control,
 			wantBreach: true, wantMetric: "lost_contact", wantRule: "regression",
 		},
@@ -142,5 +142,50 @@ func TestGateDefaults(t *testing.T) {
 	}
 	if g.CrashLoop.MinDelta != d.CrashLoop.MinDelta || g.Lost != d.Lost || g.MinDevices != d.MinDevices {
 		t.Fatalf("defaults not filled: %+v", g)
+	}
+}
+
+func TestPValue(t *testing.T) {
+	tests := []struct {
+		name           string
+		x1, n1, x2, n2 int64
+		want           float64
+		tol            float64
+	}{
+		// Hand-computed hypergeometric tails.
+		{"2/29 vs 0/149 exact", 2, 29, 0, 149, 406.0 / 15753.0, 1e-9},
+		{"4/29 vs 0/149 exact", 4, 29, 0, 149, 23751.0 / 40432700.0, 1e-9},
+		{"no events", 0, 29, 0, 150, 1, 1e-12},
+		{"treatment better", 0, 29, 10, 150, 1, 1e-12},
+		// Large counts fall back to the normal tail of z = 1.980.
+		{"normal approximation", 20, 100, 10, 100, 0.02385, 1e-4},
+		{"empty", 1, 0, 1, 10, 1, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := PValue(tt.x1, tt.n1, tt.x2, tt.n2); math.Abs(got-tt.want) > tt.tol {
+				t.Fatalf("p = %.6g, want %.6g", got, tt.want)
+			}
+		})
+	}
+	if p := UpperTail(3); math.Abs(p-0.0013499) > 1e-6 {
+		t.Fatalf("UpperTail(3) = %v", p)
+	}
+}
+
+// The exact test needs more evidence than the z-test from a small canary
+// against a quiet control, and halts once that evidence exists.
+func TestEvaluateSmallCanaryUsesExactTest(t *testing.T) {
+	quietControl := CohortStats{Devices: 149, Errors: 300, Ops: 22000}
+	two := Evaluate(HealthSample{Treatment: CohortStats{Devices: 29, CrashLooping: 2, Errors: 60, Ops: 4000}, Control: quietControl}, DefaultGate())
+	if two.Breach {
+		t.Fatalf("2/29 vs 0/149 should not halt (exact p=0.026): %+v", two.Metrics[0])
+	}
+	if two.Metrics[0].Z < 3 {
+		t.Fatalf("expected the z-test alone to have halted here; z=%.2f", two.Metrics[0].Z)
+	}
+	four := Evaluate(HealthSample{Treatment: CohortStats{Devices: 29, CrashLooping: 4, Errors: 60, Ops: 4000}, Control: quietControl}, DefaultGate())
+	if !four.Breach || four.Metrics[0].Rule != "regression" {
+		t.Fatalf("4/29 vs 0/149 should halt as a regression: %+v", four.Metrics[0])
 	}
 }

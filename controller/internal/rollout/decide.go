@@ -50,13 +50,13 @@ func Decide(s Snapshot) Action {
 		if d.Pending > 0 {
 			return Action{Kind: ActNone}
 		}
-		// Everyone has either installed or run out of time.
-		if w.Gated() && d.Assigned > 0 {
-			failed := float64(d.TimedOut) / float64(d.Assigned)
+		// Everyone has either installed, run out of time or dropped off.
+		if reached := d.Assigned - d.Unreached; w.Gated() && reached > 0 {
+			failed := float64(d.Failed) / float64(reached)
 			if failed > r.Gate.WithDefaults().InstallFailMax {
 				return Action{Kind: ActHalt, Wave: w.Idx, Reason: fmt.Sprintf(
 					"install failures %d/%d (%.1f%%) exceed %.0f%%",
-					d.TimedOut, d.Assigned, 100*failed, 100*r.Gate.WithDefaults().InstallFailMax)}
+					d.Failed, reached, 100*failed, 100*r.Gate.WithDefaults().InstallFailMax)}
 			}
 		}
 		if running {

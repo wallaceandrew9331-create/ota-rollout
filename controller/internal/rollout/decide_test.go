@@ -77,19 +77,25 @@ func TestDecide(t *testing.T) {
 		{
 			name: "deploy done starts soak",
 			snap: Snapshot{Now: t0, Rollout: baseRollout(StateRunning), Waves: withWave(fourWaves(0), 0, deploying),
-				Deploy: DeployStats{Assigned: 29, Installed: 28, TimedOut: 1}},
+				Deploy: DeployStats{Assigned: 29, Installed: 28, Failed: 1}},
 			want: Action{Kind: ActBeginSoak, Wave: 0},
 		},
 		{
 			name: "install failures halt",
 			snap: Snapshot{Now: t0, Rollout: baseRollout(StateRunning), Waves: withWave(fourWaves(0), 0, deploying),
-				Deploy: DeployStats{Assigned: 29, Installed: 24, TimedOut: 5}},
+				Deploy: DeployStats{Assigned: 29, Installed: 24, Failed: 5}},
 			want: Action{Kind: ActHalt, Wave: 0, Reason: "install failures 5/29 (17.2%) exceed 10%"},
+		},
+		{
+			name: "devices that never received the update are not failures",
+			snap: Snapshot{Now: t0, Rollout: baseRollout(StateRunning), Waves: withWave(fourWaves(0), 0, deploying),
+				Deploy: DeployStats{Assigned: 29, Installed: 25, Failed: 1, Unreached: 3}},
+			want: Action{Kind: ActBeginSoak, Wave: 0},
 		},
 		{
 			name: "install failures halt even when paused",
 			snap: Snapshot{Now: t0, Rollout: baseRollout(StatePaused), Waves: withWave(fourWaves(0), 0, deploying),
-				Deploy: DeployStats{Assigned: 29, Installed: 24, TimedOut: 5}},
+				Deploy: DeployStats{Assigned: 29, Installed: 24, Failed: 5}},
 			want: Action{Kind: ActHalt, Wave: 0, Reason: "install failures 5/29 (17.2%) exceed 10%"},
 		},
 		{

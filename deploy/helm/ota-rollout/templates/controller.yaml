@@ -1,0 +1,137 @@
+{{- $name := printf "%s-controller" (include "ota.name" .) -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ota.labels" . | nindent 4 }}
+---
+# Leader election needs nothing beyond Lease objects in its own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-leader-election
+  labels: {{- include "ota.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-leader-election
+  labels: {{- include "ota.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ota.labels" . | nindent 4 }}
+spec:
+  # Every replica serves check-ins and the API; only the leader reconciles.
+  selector: {{- include "ota.selector" (dict "root" . "component" "controller") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ota.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels: {{- include "ota.selector" (dict "root" . "component" "controller") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ota.labels" . | nindent 8 }}
+        {{- include "ota.selector" (dict "root" . "component" "controller") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      serviceAccountName: {{ $name }}
+      # On SIGTERM the leader releases its lease (ReleaseOnCancel) so a
+      # follower takes over without waiting for the lease to expire.
+      terminationGracePeriodSeconds: 20
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "ota.selector" (dict "root" . "component" "controller") | nindent 20 }}
+      containers:
+        - name: controller
+          image: {{ include "ota.image" (dict "root" . "name" "controller") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ota.name" . }}-db
+                  key: DATABASE_URL
+            - name: LEADER_ELECTION
+              value: {{ .Values.controller.leaderElection | quote }}
+            - name: LEASE_NAME
+              value: {{ $name }}
+            - name: LEASE_DURATION
+              value: {{ .Values.controller.lease.duration | quote }}
+            - name: LEASE_RENEW_DEADLINE
+              value: {{ .Values.controller.lease.renewDeadline | quote }}
+            - name: LEASE_RETRY_PERIOD
+              value: {{ .Values.controller.lease.retryPeriod | quote }}
+            - name: DEFAULT_SOAK
+              value: {{ .Values.controller.defaultSoak | quote }}
+            - name: TICK
+              value: {{ .Values.controller.tick | quote }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: http
+              containerPort: 8080
+          # Ready = can reach Postgres. Followers are ready too: they serve
+          # device check-ins and the API.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources: {{- toYaml .Values.controller.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "ota.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "ota.selector" (dict "root" . "component" "controller") | nindent 6 }}

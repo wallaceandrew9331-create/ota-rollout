@@ -1,0 +1,9 @@
+OTA rollout is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
+
+Dashboard: NodePort {{ .Values.dashboard.nodePort }} (http://localhost:8086 with deploy/kind/cluster.yaml)
+
+Which controller replica leads:
+  kubectl -n {{ .Release.Namespace }} get lease {{ include "ota.name" . }}-controller -o jsonpath='{.spec.holderIdentity}'
+
+Fail it over:
+  kubectl -n {{ .Release.Namespace }} delete pod $(kubectl -n {{ .Release.Namespace }} get lease {{ include "ota.name" . }}-controller -o jsonpath='{.spec.holderIdentity}' | cut -d_ -f1)

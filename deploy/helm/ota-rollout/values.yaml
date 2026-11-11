@@ -1,0 +1,44 @@
+image:
+  # Images are built locally and loaded into kind (see scripts/kind-up.sh).
+  registry: ota-rollout
+  tag: dev
+  pullPolicy: IfNotPresent
+
+postgres:
+  image: postgres:16-alpine
+  user: ota
+  password: ota # demo only; use an external secret in a real cluster
+  database: ota
+  storage:
+    persistent: false # emptyDir keeps kind clusters disposable
+    size: 1Gi
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+controller:
+  replicas: 2
+  leaderElection: lease # lease | pglock | none
+  lease:
+    duration: 15s
+    renewDeadline: 10s
+    retryPeriod: 2s
+  defaultSoak: 45s
+  tick: 1s
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { cpu: "1", memory: 256Mi }
+
+fleetSim:
+  enabled: true
+  devices: 3000
+  shardSize: 250
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { cpu: "1", memory: 256Mi }
+
+dashboard:
+  nodePort: 30085
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 250m, memory: 128Mi }

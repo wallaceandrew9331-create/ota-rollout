@@ -1,0 +1,41 @@
+{{- if .Values.fleetSim.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ota.name" . }}-fleet-sim
+  labels: {{- include "ota.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {{- include "ota.selector" (dict "root" . "component" "fleet-sim") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ota.labels" . | nindent 8 }}
+        {{- include "ota.selector" (dict "root" . "component" "fleet-sim") | nindent 8 }}
+    spec:
+      containers:
+        - name: fleet-sim
+          image: {{ include "ota.image" (dict "root" . "name" "fleet-sim") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: CONTROLLER_URL
+              value: http://{{ include "ota.name" . }}-controller:8080
+            - name: DEVICES
+              value: {{ .Values.fleetSim.devices | quote }}
+            - name: SHARD_SIZE
+              value: {{ .Values.fleetSim.shardSize | quote }}
+          ports:
+            - name: metrics
+              containerPort: 9100
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 10
+          resources: {{- toYaml .Values.fleetSim.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+{{- end }}

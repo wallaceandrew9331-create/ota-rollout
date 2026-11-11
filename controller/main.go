@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -58,7 +60,11 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	dsn := env("DATABASE_URL", "postgres://ota:ota@localhost:5436/ota")
-	identity := env("POD_NAME", env("HOSTNAME", "controller-local"))
+	// Unique per process, not per pod: a container restarted in place must not
+	// inherit the dead process's lease as if it were still the same holder.
+	suffix := make([]byte, 3)
+	_, _ = rand.Read(suffix)
+	identity := env("POD_NAME", env("HOSTNAME", "controller-local")) + "_" + hex.EncodeToString(suffix)
 	log = log.With("identity", identity)
 
 	st, err := connect(ctx, dsn, log)

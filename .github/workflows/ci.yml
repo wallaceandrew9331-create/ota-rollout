@@ -1,0 +1,118 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  controller:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: controller
+    services:
+      # Integration tests (store, reconciler, leader election) run against it;
+      # unit tests run either way.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ota
+          POSTGRES_PASSWORD: ota
+          POSTGRES_DB: ota_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ota -d ota_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://ota:ota@localhost:5432/ota_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: controller/go.mod
+          cache-dependency-path: controller/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.5.0
+          working-directory: controller
+      - run: go test -race -count=1 ./...
+
+  fleet-sim:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fleet-sim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: fleet-sim/go.mod
+          cache-dependency-path: fleet-sim/go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.5.0
+          working-directory: fleet-sim
+      - run: go test -race -count=1 ./...
+
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/ota-rollout
+      - run: helm template ota deploy/helm/ota-rollout > /dev/null
+
+  # Full stack on a 3-node kind cluster: a good rollout completes, a bad one
+  # halts and rolls back, and deleting the leader pod moves the Lease.
+  kind-smoke:
+    needs: [controller, fleet-sim, dashboard, helm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ota-rollout
+          config: deploy/kind/cluster.yaml
+      - name: Build, load and install
+        run: ./scripts/kind-up.sh
+        env:
+          HELM_ARGS: --set fleetSim.devices=1000
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh
+        env:
+          BASE_URL: http://localhost:8086
+          KIND: "1"
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl -n ota get pods -o wide
+          kubectl -n ota get lease
+          kubectl -n ota logs deploy/ota-controller --all-containers --tail=200 || true
+          kubectl -n ota logs deploy/ota-fleet-sim --tail=50 || true
